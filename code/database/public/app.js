@@ -10,7 +10,9 @@ function element(tag,text){const e=document.createElement(tag);e.textContent=tex
 function card(g){
  const c=document.createElement('article');
  if(/^https?:\/\//i.test(g.image_url||'')){const img=document.createElement('img');img.alt='';img.loading='lazy';img.src=g.image_url;img.onerror=()=>img.remove();c.append(img);}
- c.append(element('h2',g.title));
+ const title=element('h2',''), link=element('a',g.title);
+ link.href=(base || '.')+'/game.html?id='+encodeURIComponent(g.id);
+ title.append(link);c.append(title);
  if(g.description)c.append(element('p',g.description));
  const tags=[g.genres.join(', '),g.platforms.join(', ')].filter(Boolean);
  if(tags.length)c.append(element('p',tags.join(' · ')));

@@ -1,10 +1,10 @@
-# Game search for Team 03
+# Game search and community reviews for Team 03
 
-Place this folder at `code/database/` in the team repository. The API reads the MySQL database defined by [the team's schema](mysql_game_review_aggregator.sql). It performs SELECT queries. Starting the server never creates a database, changes the schema, or imports sample data.
+The API uses the MySQL database defined by [the team's schema](mysql_game_review_aggregator.sql). Starting the server never creates a database, changes the schema, or imports sample data. The review feature uses the existing tables and requires no migration.
 
 ## Run locally with the team's MySQL instance
 
-Requirements: Node.js 24, npm, and network access to MySQL 8.0.16+ with the team's schema already installed. Ask the teammate managing the database for the host, database name and a read-only login. The schema script begins with DROP DATABASE; running it against populated team data would erase that data. Existing installations only require the connection details.
+Requirements: Node.js 24, npm, and network access to MySQL 8.0.16+ with the team's schema already installed. Ask the teammate managing the database for the host, database name, and an application login. A read-only login can serve search and public reviews. To enable review submissions and review interactions, grant the application login SELECT on the schema, INSERT on Reviews, UserGameStatus, Likes, Comments, and Reports, UPDATE on UserGameStatus, Reviews, and Reports, and DELETE on Comments. The schema script begins with DROP DATABASE, so run it only when creating a disposable database.
 
 From the repo root in PowerShell:
 
@@ -21,6 +21,21 @@ npm.cmd start
 ```
 
 Open http://localhost:3000. Type part of a title. Genre, platform, and minimum community score can be combined. Clearing all fields browses the catalog. Results rank exact and prefix matches first and paginate at 24 games.
+
+## Use community reviews
+
+Select a game title in search to open the game page. Anyone can read the published reviews and switch from most liked to newest first. Sign in with a provisioned Users account, save the game's playthrough status as Playing or Played, then post a written review with a rating from 0 to 10. Each account can post one review per game. Published reviews contribute to the community score on the game page and in search.
+
+Signed-in users can like and comment on reviews and flag a review or its comments. On the game page, moderators and admins can review flagged content, dismiss a report, or remove the flagged review or comment. Removing a review unpublishes it and excludes it from the game score.
+
+Use a Users row with a password hash created by `hashPassword` in [review-auth.mjs](review-auth.mjs). To generate one from PowerShell in `code/database`, enter the password when prompted and store the printed hash in the account's `password_hash` field using your database client.
+
+```powershell
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+Read-Host -MaskInput 'Review password' | node --input-type=module -e "import {readFileSync} from 'node:fs'; import {hashPassword} from './review-auth.mjs'; console.log(await hashPassword(readFileSync(0, 'utf8').replace(/\r?\n$/, '')))"
+```
+
+`Read-Host -MaskInput` requires PowerShell 7. Review sessions expire after eight hours or when the server restarts. Open the app on `http://localhost:3000` for local testing or use HTTPS on a deployed host.
 
 ## What the results mean
 
@@ -40,6 +55,8 @@ Unrated games appear under Any score. With a minimum score selected, only rated 
 Use GET /api/games/search?q=bodycam or combine q, genre (ID), platform (ID), minRating (0–10), and page (starting at 1). The response contains games, page and hasMore. GET /api/search/filters returns the IDs and names for both selectors. The team can use these endpoints from another frontend.
 
 For GitHub Pages, copy the contents of public/ into docs/search/, then edit that copy of config.js to set window.GAME_SEARCH_API to the HTTPS origin of the running Node service. Set PAGES_ORIGIN on the API host to https://agentrachel.github.io. Publish main /docs and open /game-review-aggregator/search/. Keep database credentials exclusively on the API host. Local development serves both components together.
+
+Game links from a hosted search open the game page on the Node service so sign-in and review submissions use the same origin.
 
 ## Verify
 
