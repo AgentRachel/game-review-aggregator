@@ -80,7 +80,9 @@ test('Account management over HTTP with a real MySQL database', async t => {
       // The old game-page endpoint still works.
       assert.equal((await browser()('POST', '/api/review-session', {username, password})).status, 200);
       const attacker = browser();
-      for (let i = 0; i < 3; i++) assert.equal((await attacker('POST', '/api/session', {login: username, password: 'nope'})).status, 401);
+      const results = await Promise.all(Array.from({length: 6}, () =>
+        attacker('POST', '/api/session', {login: username, password: 'nope'})));
+      assert.deepEqual(results.map(result => result.status).sort(), [401, 401, 401, 429, 429, 429]);
       assert.equal((await attacker('POST', '/api/session', {login: username, password})).status, 429);
       signInLimiter.clear('login:' + username.toLowerCase());
     });
@@ -177,6 +179,16 @@ test('Account management over HTTP with a real MySQL database', async t => {
       assert.equal((await laptop('GET', '/api/session')).viewer, null);
       const [[gone]] = await db.execute('SELECT COUNT(*) AS n FROM Users WHERE user_id = ?', [id]);
       assert.equal(Number(gone.n), 0);
+    });
+
+    await t.test('Two admins cannot demote each other at the same time', async () => {
+      const left = await register('leftadm', 'admin');
+      const right = await register('rightadm', 'admin');
+      const outcomes = await Promise.all([
+        left.client('PATCH', `/api/admin/users/${right.id}`, {role: 'user'}),
+        right.client('PATCH', `/api/admin/users/${left.id}`, {role: 'user'})
+      ]);
+      assert.deepEqual(outcomes.map(result => result.status).sort(), [200, 403]);
     });
   } finally {
     await db.execute("DELETE FROM Users WHERE username LIKE CONCAT(?, '\\_%')", [prefix]);

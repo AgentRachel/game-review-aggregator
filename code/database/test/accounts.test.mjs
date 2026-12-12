@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  AttemptLimiter, hashPassword, optionalReason, validateEmail, validatePassword, validateUsername, verifyPassword
+  AttemptLimiter, accountSessions, hashPassword, optionalReason, validateEmail, validatePassword, validateUsername, verifyPassword
 } from '../account-auth.mjs';
 import {viewerOf} from '../accounts.mjs';
 
@@ -75,4 +75,28 @@ test('Viewer summary exposes staff flags without private fields', () => {
     {username: 'm', role: 'moderator', canModerate: true, isAdmin: false});
   assert.deepEqual(viewerOf({username: 'a', role: 'admin'}), {username: 'a', role: 'admin', canModerate: true, isAdmin: true});
   assert.equal(viewerOf({username: 'u', role: 'user'}).canModerate, false);
+});
+
+test('Sign-in rejects a password replaced before the session transaction', async () => {
+  const oldHash = await hashPassword('old fixture password');
+  const newHash = await hashPassword('new fixture password');
+  const db = {
+    async execute() { return [[{id: 1, password_hash: oldHash}]]; },
+    async getConnection() {
+      return {
+        async beginTransaction() {},
+        async execute(sql) {
+          assert.match(sql, /FOR UPDATE/);
+          return [[{id: 1, password_hash: newHash}]];
+        },
+        async rollback() {},
+        release() {}
+      };
+    }
+  };
+  const sessions = accountSessions(db);
+  const req = {headers: {}};
+  const res = {setHeader() { assert.fail('An obsolete password must not issue a cookie.'); }};
+  await assert.rejects(sessions.signIn(req, res, {login: 'tester', password: 'old fixture password'}),
+    error => error.status === 401);
 });

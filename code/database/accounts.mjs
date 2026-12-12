@@ -36,13 +36,27 @@ export function accountRoutes(db, sessions, {
   // Re-authentication for sensitive changes, throttled per account.
   async function confirmPassword(user, password, field = 'currentPassword') {
     const key = 'account:' + user.id;
-    passwordCheckLimiter.check(key);
-    const [[row]] = await db.execute('SELECT password_hash FROM Users WHERE user_id = ?', [user.id]);
-    if (typeof password !== 'string' || password.length > 1024 || !await verifyPassword(password, row?.password_hash)) {
-      passwordCheckLimiter.record(key);
-      fail(403, 'Your current password is incorrect.', {field});
+    const finish = passwordCheckLimiter.reserve(key);
+    let invalid = false;
+    try {
+      const [[row]] = await db.execute('SELECT password_hash FROM Users WHERE user_id = ?', [user.id]);
+      if (typeof password !== 'string' || password.length > 1024 || !await verifyPassword(password, row?.password_hash)) {
+        invalid = true;
+        fail(403, 'Your current password is incorrect.', {field});
+      }
+      passwordCheckLimiter.clear(key);
+      return row.password_hash;
+    } finally {
+      finish(invalid);
     }
-    passwordCheckLimiter.clear(key);
+  }
+
+  async function lockConfirmedAccount(connection, user, confirmedHash) {
+    const [[current]] = await connection.execute(
+      'SELECT email, `role`, account_status AS status, password_hash FROM Users WHERE user_id = ? FOR UPDATE', [user.id]);
+    if (!current || current.status !== 'active') fail(401, 'Sign in to continue.');
+    if (current.password_hash !== confirmedHash) fail(409, 'Your password changed. Confirm your current password and try again.');
+    return current;
   }
 
   function duplicate(error) {
@@ -63,7 +77,8 @@ export function accountRoutes(db, sessions, {
     registerLimiter.check(key);
     registerLimiter.record(key);
     const passwordHash = await hashPassword(password);
-    await inTransaction(db, async connection => {
+    await sessions.pruneExpired();
+    const token = await inTransaction(db, async connection => {
       let userId;
       try {
         [{insertId: userId}] = await connection.execute(
@@ -71,8 +86,9 @@ export function accountRoutes(db, sessions, {
           [username, email, passwordHash]);
       } catch (error) { duplicate(error); }
       await logEvent(connection, userId, userId, 'registered');
-      await sessions.start(req, res, userId, connection);
+      return sessions.create(req, userId, connection);
     });
+    sessions.setSignedIn(res, token);
     return {message: `Welcome, ${username}! Your account is ready and you are signed in.`, viewer: viewerOf({username, role: 'user'})};
   }
 
@@ -108,21 +124,25 @@ export function accountRoutes(db, sessions, {
 
   async function changeEmail(user, body) {
     const email = validateEmail(body.email);
-    await confirmPassword(user, body.currentPassword);
-    if (email === user.email) fail(400, 'That is already your email address.', {field: 'email'});
-    try {
-      await db.execute('UPDATE Users SET email = ? WHERE user_id = ?', [email, user.id]);
-    } catch (error) { duplicate(error); }
-    await logEvent(db, user.id, user.id, 'email_changed');
+    const confirmedHash = await confirmPassword(user, body.currentPassword);
+    await inTransaction(db, async connection => {
+      const current = await lockConfirmedAccount(connection, user, confirmedHash);
+      if (email === current.email) fail(400, 'That is already your email address.', {field: 'email'});
+      try {
+        await connection.execute('UPDATE Users SET email = ? WHERE user_id = ?', [email, user.id]);
+      } catch (error) { duplicate(error); }
+      await logEvent(connection, user.id, user.id, 'email_changed');
+    });
     return {message: 'Email updated.'};
   }
 
   async function changePassword(user, body) {
-    await confirmPassword(user, body.currentPassword);
+    const confirmedHash = await confirmPassword(user, body.currentPassword);
     const password = validatePassword(body.newPassword, user, 'newPassword');
     if (password === body.currentPassword) fail(400, 'Choose a password you are not already using.', {field: 'newPassword'});
     const passwordHash = await hashPassword(password);
     const signedOut = await inTransaction(db, async connection => {
+      await lockConfirmedAccount(connection, user, confirmedHash);
       await connection.execute('UPDATE Users SET password_hash = ?, password_changed_at = NOW() WHERE user_id = ?',
         [passwordHash, user.id]);
       await logEvent(connection, user.id, user.id, 'password_changed');
@@ -149,10 +169,11 @@ export function accountRoutes(db, sessions, {
   }
 
   async function deleteAccount(req, res, user, body) {
-    await confirmPassword(user, body.password, 'password');
+    const confirmedHash = await confirmPassword(user, body.password, 'password');
     if (body.confirm !== user.username) fail(400, 'Type your username to confirm deletion.', {field: 'confirm'});
     await inTransaction(db, async connection => {
-      if (user.role === 'admin') {
+      const current = await lockConfirmedAccount(connection, user, confirmedHash);
+      if (current.role === 'admin') {
         const [[{admins}]] = await connection.execute(
           "SELECT COUNT(*) AS admins FROM Users WHERE `role` = 'admin' AND account_status = 'active' FOR UPDATE");
         if (Number(admins) <= 1) fail(409, 'You are the only active admin. Make another account an admin before deleting yours.');
@@ -222,20 +243,26 @@ export function accountRoutes(db, sessions, {
     const reason = optionalReason(body.reason, wantsStatus && body.status === 'suspended');
     const changes = [];
     await inTransaction(db, async connection => {
-      const [[target]] = await connection.execute(
-        'SELECT user_id AS id, username, `role`, account_status AS status FROM Users WHERE user_id = ? FOR UPDATE', [targetId]);
+      const [accounts] = await connection.execute(
+        `SELECT user_id AS id, \`role\`, account_status AS status
+         FROM Users WHERE user_id IN (?, ?) ORDER BY user_id FOR UPDATE`, [staff.id, targetId]);
+      const actor = accounts.find(account => account.id === staff.id);
+      if (!actor || actor.status !== 'active' || !STAFF_ROLES.includes(actor.role)) {
+        fail(403, 'Moderator or admin access required.');
+      }
+      const target = accounts.find(account => account.id === targetId);
       if (!target) fail(404, 'Account not found.');
       if (target.id === staff.id) fail(409, 'You cannot change your own role or status.');
       if (wantsRole && body.role !== target.role) {
-        if (staff.role !== 'admin') fail(403, 'Only admins can change roles.');
+        if (actor.role !== 'admin') fail(403, 'Only admins can change roles.');
         await connection.execute('UPDATE Users SET `role` = ? WHERE user_id = ?', [body.role, target.id]);
         await logEvent(connection, target.id, staff.id, 'role_changed', `${target.role} → ${body.role}`);
         changes.push(`role is now ${body.role}`);
         target.role = body.role;
       }
       if (wantsStatus && body.status !== target.status) {
-        if (!permissions(staff, target).canSetStatus) {
-          fail(403, staff.role === 'admin' ? 'Remove the admin role before suspending this account.'
+        if (!permissions(actor, target).canSetStatus) {
+          fail(403, actor.role === 'admin' ? 'Remove the admin role before suspending this account.'
             : 'Moderators can only suspend or reactivate regular user accounts.');
         }
         await connection.execute('UPDATE Users SET account_status = ?, status_reason = ? WHERE user_id = ?',

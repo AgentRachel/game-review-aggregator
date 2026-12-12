@@ -2,7 +2,7 @@
 // sign-in throttling and server-side sessions stored in UserSessions.
 import {createHash, randomBytes, scrypt, timingSafeEqual} from 'node:crypto';
 import {promisify} from 'node:util';
-import {fail} from './http.mjs';
+import {fail, inTransaction} from './http.mjs';
 
 const deriveKey = promisify(scrypt);
 export const SESSION_SECONDS = 8 * 60 * 60;
@@ -86,24 +86,37 @@ export class AttemptLimiter {
   }
   #recent(key) {
     const cutoff = this.now() - this.windowMs;
-    const list = (this.hits.get(key) ?? []).filter(time => time > cutoff);
-    if (list.length) this.hits.set(key, list); else this.hits.delete(key);
+    const list = (this.hits.get(key) ?? []).filter(hit => hit.time > cutoff);
+    this.#save(key, list);
     return list;
+  }
+  #save(key, list) {
+    if (list.length) this.hits.set(key, list); else this.hits.delete(key);
   }
   check(...keys) {
     for (const key of keys) {
       const list = this.#recent(key);
       if (list.length >= this.limit) {
-        const wait = Math.ceil((list[0] + this.windowMs - this.now()) / 60000);
+        const wait = Math.ceil((list[0].time + this.windowMs - this.now()) / 60000);
         fail(429, `Too many attempts. Try again in ${wait} minute${wait === 1 ? '' : 's'}.`);
       }
     }
   }
-  record(...keys) {
-    for (const key of keys) this.hits.set(key, [...this.#recent(key), this.now()]);
+  #record(hit, keys) {
+    for (const key of keys) this.hits.set(key, [...this.#recent(key), hit]);
     if (this.hits.size > 10000) for (const key of [...this.hits.keys()].slice(0, 5000)) this.#recent(key);
   }
-  clear(key) { this.hits.delete(key); }
+  record(...keys) { this.#record({time: this.now()}, keys); }
+  clear(key) { this.#save(key, this.#recent(key).filter(hit => hit.pending)); }
+  reserve(key) {
+    this.check(key);
+    const hit = {time: this.now(), pending: true};
+    this.#record(hit, [key]);
+    return failed => {
+      hit.pending = false;
+      if (!failed) this.#save(key, this.#recent(key).filter(entry => entry !== hit));
+    };
+  }
 }
 
 // ---------------------------------------------------------------------
@@ -136,17 +149,21 @@ export function accountSessions(db, {
   const sessions = {
     currentHash,
 
-    // Creates a session for userId and sets the cookie. Used after sign-in and registration.
-    async start(req, res, userId, connection = db) {
+    async pruneExpired() {
+      await db.execute('DELETE FROM UserSessions WHERE expires_at <= NOW() LIMIT 500');
+    },
+    async create(req, userId, connection) {
       const previous = currentHash(req);
       if (previous) await connection.execute('DELETE FROM UserSessions WHERE session_hash = ?', [previous]);
-      await connection.execute('DELETE FROM UserSessions WHERE expires_at <= NOW() LIMIT 500');
       const value = randomBytes(32).toString('hex');
       const agent = String(req.headers['user-agent'] ?? '').slice(0, 255) || null;
       await connection.execute(
         'INSERT INTO UserSessions (session_hash, user_id, expires_at, user_agent) VALUES (?, ?, NOW() + INTERVAL ? SECOND, ?)',
         [hashToken(value), userId, SESSION_SECONDS, agent]);
       await connection.execute('UPDATE Users SET last_login_at = NOW() WHERE user_id = ?', [userId]);
+      return value;
+    },
+    setSignedIn(res, value) {
       setCookie(res, value, SESSION_SECONDS);
     },
 
@@ -158,25 +175,40 @@ export function accountSessions(db, {
         fail(400, 'Enter your username or email and your password.');
       }
       const loginKey = 'login:' + login.toLowerCase(), addressKey = 'ip:' + clientAddress(req);
-      signInLimiter.check(loginKey);
       addressLimiter.check(addressKey);
+      const finishLogin = signInLimiter.reserve(loginKey);
+      const finishAddress = addressLimiter.reserve(addressKey);
       const column = login.includes('@') ? 'email' : 'username';
-      const [[user]] = await db.execute(
-        `SELECT user_id AS id, username, \`role\`, password_hash, account_status AS status, status_reason AS reason
-         FROM Users WHERE ${column} = ?`, [column === 'email' ? login.toLowerCase() : login]);
-      if (!await verifyPassword(password, user?.password_hash)) {
-        signInLimiter.record(loginKey);
-        addressLimiter.record(addressKey);
-        fail(401, 'Invalid username, email or password.');
+      const identifier = column === 'email' ? login.toLowerCase() : login;
+      let invalid = false;
+      try {
+        const [[user]] = await db.execute(
+          `SELECT user_id AS id, password_hash FROM Users WHERE ${column} = ?`, [identifier]);
+        if (!await verifyPassword(password, user?.password_hash)) {
+          invalid = true;
+          fail(401, 'Invalid username, email or password.');
+        }
+        await sessions.pruneExpired();
+        const {value, current} = await inTransaction(db, async connection => {
+          const [[current]] = await connection.execute(
+            `SELECT user_id AS id, username, \`role\`, password_hash, account_status AS status, status_reason AS reason
+             FROM Users WHERE user_id = ? AND ${column} = ? FOR UPDATE`, [user.id, identifier]);
+          if (!current || current.password_hash !== user.password_hash) fail(401, 'Invalid username, email or password.');
+          if (current.status !== 'active') {
+            const reason = current.reason ? ': ' + current.reason.replace(/[\s.!?]*$/, '') + '.' : '.';
+            fail(403, 'This account is suspended' + reason + ' Contact a site administrator if you think this is a mistake.');
+          }
+          const value = await sessions.create(req, current.id, connection);
+          await logEvent(connection, current.id, current.id, 'signed_in', req.headers['user-agent'] ?? null);
+          return {value, current};
+        });
+        sessions.setSignedIn(res, value);
+        signInLimiter.clear(loginKey);
+        return {id: current.id, username: current.username, role: current.role};
+      } finally {
+        finishLogin(invalid);
+        finishAddress(invalid);
       }
-      if (user.status !== 'active') {
-        const reason = user.reason ? ': ' + user.reason.replace(/[\s.!?]*$/, '') + '.' : '.';
-        fail(403, 'This account is suspended' + reason + ' Contact a site administrator if you think this is a mistake.');
-      }
-      signInLimiter.clear(loginKey);
-      await sessions.start(req, res, user.id);
-      await logEvent(db, user.id, user.id, 'signed_in', req.headers['user-agent'] ?? null);
-      return {id: user.id, username: user.username, role: user.role};
     },
 
     async signOut(req, res) {

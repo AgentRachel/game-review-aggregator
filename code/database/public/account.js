@@ -28,7 +28,13 @@ function element(tag, text, className = '') {
 // Only follow same-site relative paths after sign-in.
 function nextPage() {
   const next = new URLSearchParams(location.search).get('next');
-  return next && /^\/(?!\/)/.test(next) && !next.includes('\\') ? next : null;
+  if (!next?.startsWith('/')) return null;
+  try {
+    const url = new URL(next, location.origin);
+    return url.origin === location.origin ? url.href : null;
+  } catch {
+    return null;
+  }
 }
 
 function clearInvalid(form) {

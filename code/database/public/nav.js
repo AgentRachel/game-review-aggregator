@@ -12,16 +12,29 @@
   nav.setAttribute('aria-label', 'Site');
   header.replaceChildren(brand, nav);
   const here = location.pathname.split('/').pop() || 'index.html';
-  const next = here === 'account.html' ? '' : '?next=' + encodeURIComponent(location.pathname + location.search);
-  window.refreshNav = () => fetch(base + '/api/session', {credentials: 'include'})
-    .then(response => response.ok ? response.json() : {viewer: null})
-    .then(({viewer}) => {
-      const items = [link('Search', (base || '.') + '/')];
-      if (viewer?.canModerate) items.push(link('Accounts', base + '/admin.html'));
-      items.push(viewer ? link(viewer.username, base + '/account.html') : link('Sign in / Register', base + '/account.html' + next));
-      for (const item of items) if (item.getAttribute('href').endsWith(here)) item.setAttribute('aria-current', 'page');
-      nav.replaceChildren(...items);
-    })
-    .catch(() => {});
+  const sameOrigin = !base || new URL(base, location.href).origin === location.origin;
+  const next = sameOrigin && here !== 'account.html'
+    ? '?next=' + encodeURIComponent(location.pathname + location.search) : '';
+  function render(viewer) {
+    const items = [link('Search', (base || '.') + '/')];
+    if (viewer?.canModerate) items.push(link('Accounts', base + '/admin.html'));
+    items.push(viewer ? link(viewer.username, base + '/account.html') : link('Sign in / Register', base + '/account.html' + next));
+    for (const item of items) if (item.getAttribute('href').endsWith(here)) item.setAttribute('aria-current', 'page');
+    nav.replaceChildren(...items);
+  }
+  render(null);
+  if (!sameOrigin) return;
+  let generation = 0;
+  window.refreshNav = async () => {
+    const current = ++generation;
+    try {
+      const response = await fetch('/api/session');
+      if (!response.ok) return;
+      const {viewer} = await response.json();
+      if (current === generation) render(viewer);
+    } catch {
+      // Guest navigation is already available.
+    }
+  };
   window.refreshNav();
 })();
