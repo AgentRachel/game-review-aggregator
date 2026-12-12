@@ -33,9 +33,36 @@ CREATE TABLE Users (
     email         VARCHAR(255) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
     role          VARCHAR(20)  NOT NULL DEFAULT 'user',
+    account_status      VARCHAR(20)  NOT NULL DEFAULT 'active',
+    status_reason       VARCHAR(500),
     created_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT chk_users_role CHECK (role IN ('user', 'moderator', 'admin'))
+    password_changed_at TIMESTAMP,
+    last_login_at       TIMESTAMP,
+    CONSTRAINT chk_users_role CHECK (role IN ('user', 'moderator', 'admin')),
+    CONSTRAINT chk_users_status CHECK (account_status IN ('active', 'suspended'))
 );
+
+-- 1a. UserSessions (account management; stores SHA-256 of the session token)
+CREATE TABLE UserSessions (
+    session_hash CHAR(64)     PRIMARY KEY,
+    user_id      INTEGER      NOT NULL REFERENCES Users (user_id) ON DELETE CASCADE,
+    created_at   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at   TIMESTAMP    NOT NULL,
+    user_agent   VARCHAR(255)
+);
+CREATE INDEX idx_sessions_user ON UserSessions (user_id);
+CREATE INDEX idx_sessions_expires ON UserSessions (expires_at);
+
+-- 1b. AccountEvents (account management: security and admin history)
+CREATE TABLE AccountEvents (
+    event_id   INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id    INTEGER      NOT NULL REFERENCES Users (user_id) ON DELETE CASCADE,
+    actor_id   INTEGER      REFERENCES Users (user_id) ON DELETE SET NULL,
+    event_type VARCHAR(30)  NOT NULL,
+    detail     VARCHAR(500),
+    created_at TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX idx_accountevents_user ON AccountEvents (user_id, created_at);
 
 -- ---------------------------------------------------------------------
 -- 2. Games

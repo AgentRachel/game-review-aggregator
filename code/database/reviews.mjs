@@ -1,35 +1,11 @@
+import {fail, inTransaction, parseId, readJson} from './http.mjs';
+
 const sorts = {
   popular: 'likeCount DESC, r.created_at DESC, r.review_id DESC',
   recent: 'r.created_at DESC, r.review_id DESC'
 };
 const statuses = ['Not Played', 'Playing', 'Played'];
 const moderators = ['moderator', 'admin'];
-
-function fail(status, message) {
-  throw Object.assign(new Error(message), {status});
-}
-
-async function readJson(req) {
-  if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '')) {
-    fail(415, 'Send a JSON request.');
-  }
-  const chunks = [];
-  let size = 0;
-  // Keep the connection open so oversized requests still receive a JSON error.
-  for await (const chunk of req.iterator({destroyOnReturn: false})) {
-    size += chunk.length;
-    if (size > 32768) {
-      req.resume();
-      fail(413, 'Request is too large.');
-    }
-    chunks.push(chunk);
-  }
-  let body;
-  try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
-  catch { fail(400, 'Invalid JSON.'); }
-  if (!body || typeof body !== 'object' || Array.isArray(body)) fail(400, 'Expected a JSON object.');
-  return body;
-}
 
 function requiredText(value, label, maxLength) {
   const clean = typeof value === 'string' ? value.trim() : '';
@@ -154,20 +130,6 @@ async function reviewAction(db, gameId, reviewId, userId, action, body) {
   fail(404, 'Published review or comment not found.');
 }
 
-async function inTransaction(db, work) {
-  const connection = await db.getConnection();
-  try {
-    await connection.beginTransaction();
-    await work(connection);
-    await connection.commit();
-  } catch (error) {
-    await connection.rollback();
-    throw error;
-  } finally {
-    connection.release();
-  }
-}
-
 async function lockPublishedReview(connection, gameId, reviewId) {
   const [[review]] = await connection.execute(
     `SELECT review_id FROM Reviews
@@ -214,24 +176,9 @@ async function moderate(db, gameId, reportId, {action}) {
   return {message: action === 'dismiss' ? 'Report dismissed.' : 'Content removed.'};
 }
 
-function parseId(value) {
-  if ((typeof value !== 'string' && typeof value !== 'number') ||
-      !/^[1-9]\d{0,9}$/.test(String(value)) || Number(value) > 4294967295) fail(400, 'Invalid ID.');
-  return Number(value);
-}
-
 export function reviewRoutes(db, sessions) {
   return async function route(req, res, url, reply) {
-    if (url.pathname === '/api/review-session') {
-      if (req.method === 'DELETE') {
-        sessions.signOut(req, res);
-        reply(200, {message: 'Signed out.'});
-      } else if (req.method === 'POST') {
-        if (!await sessions.signIn(req, res, await readJson(req))) fail(401, 'Invalid username or password.');
-        reply(200, {message: 'Signed in.'});
-      } else fail(405, 'Use POST or DELETE.');
-      return true;
-    }
+    // Sign-in and sign-out are handled by the account routes (accounts.mjs).
     const match = url.pathname.match(/^\/api\/games\/([^/]+)(?:\/(playthrough|reviews|reports)(?:\/([^/]+)(?:\/(likes|comments|reports))?)?)?$/);
     if (!match || match[1] === 'search') return false;
     const [, gameKey, section, item, action] = match;

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Account administration · Game Review Aggregator</title>
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./nav.js"></script>
+  <script defer src="./admin.js"></script>
+</head>
+<body class="account-page">
+  <header>Game Review Aggregator</header>
+  <main>
+    <h1>Account administration</h1>
+    <p id="load-error" role="alert" hidden></p>
+    <div id="admin" hidden>
+      <p id="scope" class="lead"></p>
+      <form id="filters" role="search">
+        <label class="title">Find an account<input type="search" name="q" maxlength="254" id="q" autocomplete="off"></label>
+        <label>Role<select name="role"><option value="">All roles</option><option value="user">User</option><option value="moderator">Moderator</option><option value="admin">Admin</option></select></label>
+        <label>Status<select name="status"><option value="">Any status</option><option value="active">Active</option><option value="suspended">Suspended</option></select></label>
+      </form>
+      <p id="feedback" class="feedback" role="status"></p>
+      <div id="accounts" class="account-list"></div>
+      <nav aria-label="Account pages"><button id="prev" type="button" disabled>Previous</button><button id="next" type="button" disabled>Next</button></nav>
+    </div>
+  </main>
+</body>
+</html>
