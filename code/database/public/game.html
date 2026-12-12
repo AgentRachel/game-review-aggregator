@@ -6,6 +6,7 @@
   <title>Game reviews · Game Review Aggregator</title>
   <link rel="stylesheet" href="./style.css">
   <script defer src="./nav.js"></script>
+  <script defer src="./social.js"></script>
   <script defer src="./game.js"></script>
 </head>
 <body class="game-page">
@@ -19,6 +20,7 @@
       <p id="game-description" class="review-text"></p>
       <dl id="game-facts"></dl>
       <p id="game-aggregate" class="score"></p>
+      <div id="game-likes" aria-label="Game likes"></div>
       <section aria-label="Log and review">
         <form id="sign-in" hidden>
           <label>Username or email<input name="login" autocomplete="username" maxlength="254" required></label>
@@ -58,6 +60,11 @@
         </label>
         <p id="review-empty" hidden>No reviews listed.</p>
         <div id="reviews"></div>
+      </section>
+      <section aria-labelledby="external-reviews-heading">
+        <h2 id="external-reviews-heading">External reviews</h2>
+        <p id="external-review-empty" hidden>No external reviews listed.</p>
+        <div id="external-reviews"></div>
       </section>
       <section id="moderation" aria-labelledby="reports-heading" hidden>
         <h2 id="reports-heading">Flagged content</h2>

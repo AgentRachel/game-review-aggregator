@@ -12,7 +12,8 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env server.mjs",
     "test": "node --test test/search.test.mjs test/accounts.test.mjs",
-    "test:mysql": "node --env-file-if-exists=.env --test test/mysql.test.mjs test/accounts.mysql.test.mjs",
-    "accounts": "node --env-file-if-exists=.env account-admin.mjs"
+    "test:mysql": "node --env-file-if-exists=.env --test test/mysql.test.mjs test/accounts.mysql.test.mjs test/social.mysql.test.mjs",
+    "accounts": "node --env-file-if-exists=.env account-admin.mjs",
+    "catalog": "node --env-file-if-exists=.env catalog.mjs"
   }
 }

@@ -151,4 +151,24 @@ el('filters').oninput = () => { clearTimeout(timer); page = 1; timer = setTimeou
 el('filters').onsubmit = event => { event.preventDefault(); clearTimeout(timer); page = 1; render(); };
 el('prev').onclick = () => { if (page > 1) { page--; render(); } };
 el('next').onclick = () => { page++; render(); };
+
+async function renderFlaggedPages() {
+  try {
+    const {pages} = await request('/api/admin/reports');
+    el('flagged-pages').replaceChildren(...pages.map(({kind, id, title, reportCount}) => {
+      const entry = document.createElement('li');
+      const link = element('a', title);
+      link.href = `./${kind === 'game' ? 'game' : 'lists'}.html?id=${id}#moderation`;
+      const count = Number(reportCount);
+      entry.append(link, ` · ${kind === 'game' ? 'Game' : 'List'} · ${count} pending ${count === 1 ? 'report' : 'reports'}`);
+      return entry;
+    }));
+    el('moderation-status').textContent = pages.length ? '' : 'No flagged content.';
+  } catch (error) {
+    el('flagged-pages').replaceChildren();
+    el('moderation-status').textContent = error.message;
+  }
+}
+
 render();
+window.addEventListener('pageshow', renderFlaggedPages);

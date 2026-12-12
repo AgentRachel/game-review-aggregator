@@ -14,6 +14,11 @@
     <h1>Account administration</h1>
     <p id="load-error" role="alert" hidden></p>
     <div id="admin" hidden>
+      <section id="moderation" aria-labelledby="moderation-heading" class="panel">
+        <h2 id="moderation-heading">Flagged content</h2>
+        <p id="moderation-status" role="status"></p>
+        <ul id="flagged-pages"></ul>
+      </section>
       <p id="scope" class="lead"></p>
       <form id="filters" role="search">
         <label class="title">Find an account<input type="search" name="q" maxlength="254" id="q" autocomplete="off"></label>

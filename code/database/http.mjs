@@ -32,6 +32,12 @@ export function parseId(value) {
   return Number(value);
 }
 
+export function requiredText(value, label, maxLength) {
+  const clean = typeof value === 'string' ? value.trim() : '';
+  if (!clean || clean.length > maxLength) fail(400, `${label} must be 1 to ${maxLength} characters.`);
+  return clean;
+}
+
 export async function inTransaction(db, work) {
   const connection = await db.getConnection();
   try {

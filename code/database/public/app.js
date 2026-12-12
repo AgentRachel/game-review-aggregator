@@ -16,7 +16,8 @@ function card(g){
  if(g.description)c.append(element('p',g.description));
  const tags=[g.genres.join(', '),g.platforms.join(', ')].filter(Boolean);
  if(tags.length)c.append(element('p',tags.join(' · ')));
- const score=element('p',g.rating==null?'No community ratings':g.rating+' / 10 · '+g.reviews+' published '+(Number(g.reviews)===1?'review':'reviews'));
+ const count=Number(g.ratingCount);
+ const score=element('p',g.rating==null?'No ratings':g.rating+' / 10 · '+count+' '+(count===1?'rating':'ratings'));
  score.className='score';c.append(score);return c;
 }
 async function render(){

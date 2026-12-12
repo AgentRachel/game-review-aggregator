@@ -21,7 +21,10 @@ DROP TABLE IF EXISTS GamePlatforms   CASCADE;
 DROP TABLE IF EXISTS GameGenres      CASCADE;
 DROP TABLE IF EXISTS Platforms       CASCADE;
 DROP TABLE IF EXISTS Genres          CASCADE;
+DROP TABLE IF EXISTS GameLikes       CASCADE;
 DROP TABLE IF EXISTS Games           CASCADE;
+DROP TABLE IF EXISTS AccountEvents   CASCADE;
+DROP TABLE IF EXISTS UserSessions    CASCADE;
 DROP TABLE IF EXISTS Users           CASCADE;
 
 -- ---------------------------------------------------------------------
@@ -81,6 +84,17 @@ CREATE TABLE Games (
 CREATE UNIQUE INDEX uq_games_external_id ON Games (external_id)
     WHERE external_id IS NOT NULL;
 CREATE INDEX idx_games_title ON Games (title);
+
+-- ---------------------------------------------------------------------
+-- 2a. GameLikes (UC-03)
+-- ---------------------------------------------------------------------
+CREATE TABLE GameLikes (
+    user_id    INTEGER NOT NULL REFERENCES Users (user_id) ON DELETE CASCADE,
+    game_id    INTEGER NOT NULL REFERENCES Games (game_id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, game_id)
+);
+CREATE INDEX idx_gamelikes_game ON GameLikes (game_id);
 
 -- ---------------------------------------------------------------------
 -- 3. Genres
@@ -156,7 +170,7 @@ CREATE TABLE ExternalReviews (
     game_id            INTEGER      NOT NULL REFERENCES Games (game_id)            ON DELETE CASCADE,
     source_id          INTEGER      NOT NULL REFERENCES ReviewSources (source_id)  ON DELETE CASCADE,
     external_id        VARCHAR(255),
-    rating             DECIMAL(5,2),
+    rating             DECIMAL(5,2),         -- stored on a 0-100 scale
     review_text        TEXT,
     published_at       TIMESTAMP,
     review_url         VARCHAR(500),
@@ -273,15 +287,26 @@ INSERT INTO ReviewSources (source_name, source_url) VALUES
 CREATE VIEW GameAggregateRatings AS
 SELECT g.game_id,
        g.title,
-       COUNT(r.rating)                         AS user_review_count,
-       ROUND(AVG(r.rating), 2)                 AS avg_user_rating,
-       COUNT(er.rating)                        AS external_review_count,
-       ROUND(AVG(er.rating), 2)                AS avg_external_rating
+       COALESCE(ur.review_count, 0) AS user_review_count,
+       ur.avg_rating                AS avg_user_rating,
+       COALESCE(er.review_count, 0) AS external_review_count,
+       er.avg_rating                AS avg_external_rating,
+       COALESCE(ur.review_count, 0) + COALESCE(er.valid_count, 0) AS combined_rating_count,
+       ROUND((COALESCE(ur.rating_total, 0) + COALESCE(er.rating_total, 0) / 10.0) /
+             NULLIF(COALESCE(ur.review_count, 0) + COALESCE(er.valid_count, 0), 0), 2) AS avg_combined_rating
 FROM Games g
-LEFT JOIN Reviews r
-       ON r.game_id = g.game_id AND r.is_published
-LEFT JOIN ExternalReviews er
-       ON er.game_id = g.game_id
-GROUP BY g.game_id, g.title;
+LEFT JOIN (
+    SELECT game_id, COUNT(*) AS review_count, ROUND(AVG(rating), 2) AS avg_rating, SUM(rating) AS rating_total
+    FROM Reviews
+    WHERE is_published = TRUE
+    GROUP BY game_id
+) ur ON ur.game_id = g.game_id
+LEFT JOIN (
+    SELECT game_id, COUNT(rating) AS review_count, ROUND(AVG(rating), 2) AS avg_rating,
+           COUNT(CASE WHEN rating BETWEEN 0 AND 100 THEN rating END) AS valid_count,
+           SUM(CASE WHEN rating BETWEEN 0 AND 100 THEN rating END) AS rating_total
+    FROM ExternalReviews
+    GROUP BY game_id
+) er ON er.game_id = g.game_id;
 
 COMMIT;

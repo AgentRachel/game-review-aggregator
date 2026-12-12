@@ -46,10 +46,11 @@ export async function searchGames(db, input) {
     args.push(input.platform);
   }
   if (input.minRating !== null) {
-    conditions.push('a.avg_user_rating >= ?'); args.push(input.minRating);
+    conditions.push('a.avg_combined_rating >= ?'); args.push(input.minRating);
   }
   const where = conditions.length ? ' WHERE '+conditions.join(' AND ') : '';
-  const sql = 'SELECT g.game_id AS id,g.title,g.description,g.image_url,a.avg_user_rating AS rating,a.user_review_count AS reviews '+
+  const sql = 'SELECT g.game_id AS id,g.title,g.description,g.image_url,a.avg_combined_rating AS rating,'+
+    'a.combined_rating_count AS ratingCount,a.user_review_count AS reviews '+
     'FROM Games g JOIN GameAggregateRatings a ON a.game_id=g.game_id'+where+
     ' ORDER BY '+order+'g.title,g.game_id LIMIT '+(PAGE_SIZE+1)+' OFFSET '+((input.page-1)*PAGE_SIZE);
   const [rows] = await db.execute(sql,[...args,...ranking]);

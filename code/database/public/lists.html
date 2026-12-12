@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Game lists · Game Review Aggregator</title>
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./nav.js"></script>
+  <script defer src="./social.js"></script>
+  <script defer src="./lists.js"></script>
+</head>
+<body class="game-page list-page">
+  <header>Game Review Aggregator</header>
+  <main>
+    <p id="load-error" role="alert" hidden></p>
+    <nav id="back" aria-label="List navigation" hidden><a href="./lists.html">Back to lists</a></nav>
+    <h1 id="heading">Game lists</h1>
+    <p id="guest" hidden><a id="sign-in">Sign in to join the conversation or create a list</a></p>
+    <p id="feedback" role="status"></p>
+    <section id="list-details" aria-label="List details" hidden>
+      <p id="list-owner"></p>
+      <p id="list-description" class="review-text" hidden></p>
+      <h2>Games</h2>
+      <ul id="games"></ul>
+      <p id="empty-games" hidden>No games listed.</p>
+    </section>
+    <section id="editor" aria-labelledby="editor-heading" hidden>
+      <h2 id="editor-heading"></h2>
+      <form id="find-games" role="search">
+        <label class="title">Find a game<input name="q" type="search" maxlength="255" required></label>
+        <button>Search games</button>
+      </form>
+      <p id="picker-feedback" role="status"></p>
+      <form id="save-list" class="stacked">
+        <label id="name-field">List name<input name="name" maxlength="100" required></label>
+        <label>Choose a game<select name="gameId" required><option value="">Select a result</option></select></label>
+        <button id="save" disabled></button>
+      </form>
+    </section>
+    <section id="social-section" aria-labelledby="social-heading" hidden>
+      <h2 id="social-heading">Likes and comments</h2>
+      <div class="list-interactions" id="actions"></div>
+    </section>
+    <section id="directory" aria-label="Lists" hidden>
+      <ul id="lists"></ul>
+      <p id="empty-lists" hidden>No lists yet.</p>
+      <nav aria-label="List pages">
+        <button id="prev" disabled>Previous</button><button id="next" disabled>Next</button>
+      </nav>
+    </section>
+    <section id="moderation" aria-labelledby="moderation-heading" hidden>
+      <h2 id="moderation-heading">Flagged content</h2>
+      <div id="reports"></div>
+    </section>
+  </main>
+</body>
+</html>

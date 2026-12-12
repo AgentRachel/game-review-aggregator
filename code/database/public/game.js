@@ -5,50 +5,7 @@ const sort = el('sort');
 const date = new Intl.DateTimeFormat(undefined, {dateStyle: 'medium'});
 let busy = false;
 
-async function request(path, method = 'GET', body) {
-  const response = await fetch(path, {
-    method,
-    ...(body === undefined ? {} : {headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
-  });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error);
-  return data;
-}
-
-function element(tag, text, className = '') {
-  const node = document.createElement(tag);
-  node.textContent = text;
-  if (className) node.className = className;
-  return node;
-}
-
-function button(label, run, disabled = false) {
-  const node = element('button', label);
-  node.type = 'button';
-  node.disabled = disabled;
-  if (run) node.onclick = () => submit(node, run);
-  return node;
-}
-
-function textAction(label, fieldLabel, maxLength, run) {
-  const panel = document.createElement('details');
-  const form = document.createElement('form');
-  form.className = 'stacked';
-  const field = element('label', fieldLabel);
-  const input = document.createElement('textarea');
-  input.required = true;
-  input.maxLength = maxLength;
-  input.rows = 3;
-  field.append(input);
-  const send = element('button', label);
-  form.append(field, send);
-  form.onsubmit = event => {
-    event.preventDefault();
-    submit(send, () => run(input.value), () => form.reset());
-  };
-  panel.append(element('summary', label), form);
-  return panel;
-}
+const {element, request, interactions, reportCard} = socialUI;
 
 function reviewCard(review, viewer) {
   const card = document.createElement('article');
@@ -58,52 +15,30 @@ function reviewCard(review, viewer) {
     element('p', `${review.rating} / 10 · ${date.format(new Date(review.createdAt))}`, 'score')
   );
   if (review.text) card.append(element('p', review.text, 'review-text'));
-  const likeCount = Number(review.likeCount);
-  card.append(element('p', `${likeCount} ${likeCount === 1 ? 'like' : 'likes'}`));
-  const path = `${gamePath}/reviews/${review.id}`;
-  if (viewer) {
-    card.append(
-      button(review.liked ? 'Liked' : 'Like review', () => request(path + '/likes', 'POST', {}), Boolean(review.liked)),
-      textAction('Comment', 'Comment text', 2000, text => request(path + '/comments', 'POST', {text})),
-      textAction('Report review', 'Reason', 1000, reason => request(path + '/reports', 'POST', {reason}))
-    );
-  }
-  if (review.comments.length) {
-    const comments = document.createElement('ul');
-    comments.className = 'comments';
-    for (const comment of review.comments) {
-      const item = document.createElement('li');
-      item.append(element('strong', comment.username), element('p', comment.text, 'review-text'));
-      if (viewer) item.append(textAction('Report comment', 'Reason', 1000,
-        reason => request(path + '/reports', 'POST', {reason, commentId: comment.id})));
-      comments.append(item);
-    }
-    card.append(comments);
-  }
+  card.append(interactions(review, 'review', gamePath + '/reviews/' + review.id, Boolean(viewer), submit));
   return card;
 }
 
-function reportCard(report) {
+function externalReviewCard(review) {
   const card = document.createElement('article');
   card.className = 'review-card';
-  const target = report.commentId === null ? 'review' : 'comment';
-  const path = `${gamePath}/reports/${report.id}`;
-  card.append(element('h3', target === 'review' ? 'Reported review' : 'Reported comment'));
-  if (Number(report.reporterCount) > 1) {
-    card.append(element('p', `${report.reporterCount} users reported this review.`));
+  card.append(element('h3', review.source));
+  const facts = [];
+  if (review.rating != null) facts.push(`${review.rating} / 100`);
+  if (review.publishedAt) facts.push(date.format(new Date(review.publishedAt)));
+  if (facts.length) card.append(element('p', facts.join(' · '), 'score'));
+  if (review.text) card.append(element('p', review.text, 'review-text'));
+  if (/^https?:\/\//i.test(review.url ?? '')) {
+    const link = element('a', 'Read review on ' + review.source);
+    link.href = review.url;
+    card.append(link);
   }
-  card.append(
-    element('p', report.text ?? '', 'review-text'),
-    element('p', report.reason, 'report-reason'),
-    button('Dismiss report', () => request(path, 'POST', {action: 'dismiss'})),
-    button('Remove ' + target, () => request(path, 'POST', {action: 'remove'}))
-  );
   return card;
 }
 
 async function refresh() {
   const data = await request(gamePath + '?sort=' + encodeURIComponent(sort.value));
-  const {game, reviews, viewer} = data;
+  const {game, reviews, externalReviews, viewer} = data;
   el('game-title').textContent = game.title;
   document.title = game.title + ' · Game Review Aggregator';
   const image = el('game-image');
@@ -116,10 +51,20 @@ async function refresh() {
   const facts = [['Developer', game.developer], ['Publisher', game.publisher], ['Release date', game.releaseDate]];
   el('game-facts').replaceChildren(...facts.filter(([, value]) => value).flatMap(([key, value]) =>
     [element('dt', key), element('dd', value)]));
+  const ratingCount = Number(game.ratingCount);
   el('game-aggregate').textContent = game.rating === null
-    ? 'No community ratings'
-    : `Community score ${game.rating} / 10 · ${game.reviews} ${Number(game.reviews) === 1 ? 'review' : 'reviews'}`;
+    ? 'No ratings'
+    : `Aggregate rating ${game.rating} / 10 · ${ratingCount} ${ratingCount === 1 ? 'rating' : 'ratings'}`;
 
+  const likeCount = data.likes.count;
+  el('game-likes').replaceChildren(element('p', `${likeCount} game ${likeCount === 1 ? 'like' : 'likes'}`));
+  if (viewer) {
+    const button = element('button', data.likes.liked ? 'Game liked' : 'Like game');
+    button.type = 'button';
+    button.disabled = data.likes.liked;
+    button.onclick = () => submit(button, () => request(gamePath + '/likes', 'POST', {}));
+    el('game-likes').append(button);
+  }
   el('sign-in').hidden = Boolean(viewer);
   el('signed-in').hidden = !viewer;
   el('username').textContent = viewer?.username ?? '';
@@ -130,9 +75,11 @@ async function refresh() {
     : canReview ? '' : 'Log this game as Playing or Played to write a review.';
   el('reviews').replaceChildren(...reviews.map(review => reviewCard(review, viewer)));
   el('review-empty').hidden = reviews.length > 0;
+  el('external-reviews').replaceChildren(...externalReviews.map(externalReviewCard));
+  el('external-review-empty').hidden = externalReviews.length > 0;
   el('moderation').hidden = !viewer?.canModerate;
   const reports = data.reports ?? [];
-  el('reports').replaceChildren(...(reports.length ? reports.map(reportCard) : [element('p', 'No flagged content.')]));
+  el('reports').replaceChildren(...(reports.length ? reports.map(report => reportCard(report, 'review', gamePath + '/reports/' + report.id, submit)) : [element('p', 'No flagged content.')]));
   el('game-page').hidden = false;
 }
 
@@ -192,5 +139,7 @@ sort.onchange = async () => {
   }
 };
 
-if (gameId) refresh().catch(showLoadError);
+if (gameId) refresh().then(() => {
+  if (location.hash === '#moderation' && !el('moderation').hidden) el('moderation').scrollIntoView();
+}).catch(showLoadError);
 else showLoadError(new Error('Game not found.'));

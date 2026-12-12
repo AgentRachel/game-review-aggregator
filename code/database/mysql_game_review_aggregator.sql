@@ -82,6 +82,19 @@ CREATE TABLE Games (
 ) ENGINE=InnoDB;
 
 -- ---------------------------------------------------------------------
+-- 2a. GameLikes (UC-03)
+-- ---------------------------------------------------------------------
+CREATE TABLE GameLikes (
+    user_id    INT UNSIGNED NOT NULL,
+    game_id    INT UNSIGNED NOT NULL,
+    created_at TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, game_id),
+    KEY idx_gamelikes_game (game_id),
+    CONSTRAINT fk_gamelikes_user FOREIGN KEY (user_id) REFERENCES Users (user_id) ON DELETE CASCADE,
+    CONSTRAINT fk_gamelikes_game FOREIGN KEY (game_id) REFERENCES Games (game_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- ---------------------------------------------------------------------
 -- 3. Genres
 -- ---------------------------------------------------------------------
 CREATE TABLE Genres (
@@ -165,7 +178,7 @@ CREATE TABLE ExternalReviews (
     game_id            INT UNSIGNED  NOT NULL,
     source_id          INT UNSIGNED  NOT NULL,
     external_id        VARCHAR(255),
-    rating             DECIMAL(5,2),
+    rating             DECIMAL(5,2),         -- stored on a 0-100 scale
     review_text        TEXT,
     published_at       TIMESTAMP     NULL DEFAULT NULL,
     review_url         VARCHAR(500),
@@ -313,16 +326,21 @@ SELECT g.game_id,
        COALESCE(ur.review_count, 0) AS user_review_count,
        ur.avg_rating                AS avg_user_rating,
        COALESCE(er.review_count, 0) AS external_review_count,
-       er.avg_rating                AS avg_external_rating
+       er.avg_rating                AS avg_external_rating,
+       COALESCE(ur.review_count, 0) + COALESCE(er.valid_count, 0) AS combined_rating_count,
+       ROUND((COALESCE(ur.rating_total, 0) + COALESCE(er.rating_total, 0) / 10.0) /
+             NULLIF(COALESCE(ur.review_count, 0) + COALESCE(er.valid_count, 0), 0), 2) AS avg_combined_rating
 FROM Games g
 LEFT JOIN (
-    SELECT game_id, COUNT(*) AS review_count, ROUND(AVG(rating), 2) AS avg_rating
+    SELECT game_id, COUNT(*) AS review_count, ROUND(AVG(rating), 2) AS avg_rating, SUM(rating) AS rating_total
     FROM Reviews
     WHERE is_published = TRUE
     GROUP BY game_id
 ) ur ON ur.game_id = g.game_id
 LEFT JOIN (
-    SELECT game_id, COUNT(rating) AS review_count, ROUND(AVG(rating), 2) AS avg_rating
+    SELECT game_id, COUNT(rating) AS review_count, ROUND(AVG(rating), 2) AS avg_rating,
+           COUNT(CASE WHEN rating BETWEEN 0 AND 100 THEN rating END) AS valid_count,
+           SUM(CASE WHEN rating BETWEEN 0 AND 100 THEN rating END) AS rating_total
     FROM ExternalReviews
     GROUP BY game_id
 ) er ON er.game_id = g.game_id;

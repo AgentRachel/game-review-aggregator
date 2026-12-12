@@ -33,6 +33,11 @@ a { color: #b4eccb; }
 .comments li + li { margin-top: 12px; }
 #feedback { min-height: 24px; }
 
+.list-page select { max-width: min(480px, 78vw); }
+.list-page ul { overflow-wrap: anywhere; }
+.list-interactions details { margin-top: 10px; }
+.list-interactions summary { cursor: pointer; color: #b4eccb; }
+
 /* Site header navigation (account management) */
 header { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; justify-content: space-between; }
 header .brand { color: #b4eccb; text-decoration: none; }

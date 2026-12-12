@@ -6,6 +6,12 @@ The API uses the MySQL database defined by [the team's schema](mysql_game_review
 
 Requirements: Node.js 24, npm, and network access to MySQL 8.0.16+ with the team's schema already installed. Ask the teammate managing the database for the host, database name, and an application login. A read-only login can serve search and public reviews. For account management, grant SELECT on the schema, INSERT, UPDATE, and DELETE on Users, INSERT and DELETE on UserSessions, and INSERT on AccountEvents. To enable review submissions and review interactions, also grant INSERT on Reviews, UserGameStatus, Likes, Comments, and Reports, UPDATE on UserGameStatus, Reviews, and Reports, and DELETE on Comments. Deleting a user cascades to their content. The schema script begins with DROP DATABASE, so run it only when creating a disposable database.
 
+Game lists use the existing schema. Grant INSERT on Lists and ListGames and UPDATE on Lists for list ownership checks and moderation.
+
+Game likes require INSERT on GameLikes. For an existing MySQL database, select the application database and run [game_likes_migration.sql](game_likes_migration.sql). Fresh installations already include the table.
+
+For an existing MySQL database, run [aggregate_ratings_migration.sql](aggregate_ratings_migration.sql) as the database owner to update the rating view. The migration preserves existing reviews. Fresh installations already include the updated view.
+
 From the repo root in PowerShell:
 
 ```powershell
@@ -20,13 +26,48 @@ Set DATABASE_URL in .env, for example `mysql://game_reader:YOUR_PASSWORD@127.0.0
 npm.cmd start
 ```
 
-Open http://localhost:3000. Type part of a title. Genre, platform, and minimum community score can be combined. Clearing all fields browses the catalog. Results rank exact and prefix matches first and paginate at 24 games.
+Open http://localhost:3000. Type part of a title. Genre, platform, and minimum aggregate rating can be combined. Clearing all fields browses the catalog. Results rank exact and prefix matches first and paginate at 24 games.
+
+## Load or count the vendor catalog
+
+Run these commands from `code/database` with `DATABASE_URL` configured. Counting uses SELECT on Games. Importing also needs INSERT on Games.
+
+```powershell
+npm.cmd run catalog -- counts
+npm.cmd run catalog -- import
+```
+
+The bundled [catalog](vendor_catalog.json) fills the database to 100 Steam games, 300 Roblox experiences, and 50 itch.io games. It stores titles and listing thumbnails. Existing game rows stay in place, including rows from vendors already above the target. Vendor totals use the `steam:`, `roblox:`, and `itch:` prefixes on game IDs. Older rows without an identified vendor count as `unclassified`. The same title available from different vendors remains a separate listing for each vendor.
+
+The bundle was collected from the public Steam game search, the Rolimon’s game list used by the original spike, and the first two pages of the itch.io top-rated RSS feed. [Steam game search](https://store.steampowered.com/search/?category1=998&filter=topsellers) · [Rolimon’s API](https://api.rolimons.com/games/v1/gamelist) · [itch.io browse feeds](https://itch.io/updates/rss-feeds-for-browsing-games)
 
 ## Use community reviews
 
-Select a game title in search to open the game page. Anyone can read the published reviews and switch from most liked to newest first. Sign in (or create an account, see below), save the game's playthrough status as Playing or Played, then post a written review with a rating from 0 to 10. Each account can post one review per game. Published reviews contribute to the community score on the game page and in search.
+Select a game title in search to open the game page. Anyone can read published community reviews and switch from most liked to newest first. The separate External reviews section shows stored review text, its source, and any available score, date, or original link. Sign in (or create an account, see below), save the game's playthrough status as Playing or Played, then post a written review with a rating from 0 to 10. Each account can post one review per game.
+
+Signed-in users can like a game once from its game page. Game likes have their own count.
 
 Signed-in users can like and comment on reviews and flag a review or its comments. Each user can report a given review once. On the game page, moderators and admins can dismiss reports or remove flagged content. Reviews flagged by more distinct users appear first in the queue. Removing a review unpublishes it and excludes it from the game score.
+
+## Use game lists
+
+Open **Lists** to browse public lists. To create a list, sign in, search the game catalog, choose the first game, and save the list with a name. The same game picker lets the owner add more games from the list page.
+
+Signed-in users can like, comment on, or report a public list. A user can report any given list, review, or comment once. A report leaves the content visible while it awaits a decision. Moderators can find flagged lists and list comments under **Flagged content** on the Lists page. The list page lets staff dismiss the report, remove the reported comment, or take the list out of public view.
+
+## P2 use cases
+
+| Use cases | Where to use them |
+|---|---|
+| UC-01 Log Game Playthrough Status, UC-02 Create a Review, UC-04 Rate a Game | On a game page, save a playthrough status, then submit a review with a rating. |
+| UC-03 Like a Game | Sign in and select **Like game** on the game page. |
+| UC-05 Search for Games, UC-06 View Game Reviews, UC-07 View Game Details | Search or filter the catalog, then open a game page for details, aggregate rating, and published reviews. |
+| UC-08 Register/Login | Use **Sign in / Register**. |
+| UC-10 Create a List, UC-11 Add Game to List | Open **Lists**, choose a game to create a list, then add more games from its page. |
+| UC-12 Like a List, UC-13 Like a Review, UC-14 Comment on Review, UC-15 Comment on List | Use the signed-in controls below the review or on the list page. |
+| UC-16 Report a List, UC-17 Report a Review, UC-18 Report a Comment | Open the report form next to the relevant content and submit a reason. |
+| UC-19 Review Flagged Content | From **Accounts**, open a game or list in **Flagged content** to review its reports and make a decision. |
+| UC-20 Ban Account | Staff can suspend an account from **Accounts**. Suspension revokes its sessions and blocks future sign-ins until staff reactivate it. |
 
 ## Accounts (internal account management subsystem)
 
@@ -58,17 +99,17 @@ API (JSON, same origin): `POST /api/accounts`, `GET|POST|DELETE /api/session`, `
 | Title, description, image | Games |
 | Genre | GameGenres joined to Genres |
 | Platform | GamePlatforms joined to Platforms |
-| Community score and review count | GameAggregateRatings, using the team's published community review calculation |
+| Aggregate rating and rating count | GameAggregateRatings, averaging published community ratings and stored external ratings |
 
-Unrated games appear under Any score. With a minimum score selected, only rated games qualify. The SQL schema seeds genre and platform options, but no game rows or genre/platform assignments. When Games is empty the UI correctly shows zero results. Steam and itch.io are catalog sources; the Platforms table contains entries such as PC and Xbox.
+The aggregate gives each rating equal weight. Community ratings use a 0–10 scale. External ratings use a 0–100 scale and are divided by ten for the aggregate. Missing and out-of-range external scores are omitted. The app reads external reviews from MySQL, so the external section depends on data already loaded into ExternalReviews and ReviewSources.
 
-**Team sample data.** For a fresh test database, use the existing Game_Review_Aggregator_Test_Script.sql after initializing the team schema. With those fixtures, searching Stardew with Simulation, PC and a minimum score of 8 returns Stardew Valley (8.5 from two published reviews). The sample script uses explicit IDs and is intended for clean test databases only.
+**Team sample data.** For a fresh test database, use the existing Game_Review_Aggregator_Test_Script.sql after initializing the team schema. With those fixtures, searching Stardew with Simulation, PC and a minimum score of 8 returns Stardew Valley (8.5 from two community ratings and two external ratings). The sample script uses explicit IDs and is intended for clean test databases only.
 
 ## Integrate or deploy
 
 Install the app with `mysql_game_review_aggregator.sql` when creating a disposable database. [The moderation prototype](../../02_moderation_schema.sql) and [its stubs](../../01_core_stubs.sql) use a separate table design. Keep [the prototype demo](../../03_demo_and_tests.sql) on an isolated MySQL instance because it truncates tables such as Users and Games in the same named database.
 
-Use GET /api/games/search?q=bodycam or combine q, genre (ID), platform (ID), minRating (0–10), and page (starting at 1). The response contains games, page and hasMore. GET /api/search/filters returns the IDs and names for both selectors. The team can use these endpoints from another frontend.
+Use GET /api/games/search?q=bodycam or combine q, genre (ID), platform (ID), minRating (0–10 aggregate), and page (starting at 1). The response contains games, page and hasMore. Each game has a combined `rating`, a `ratingCount` for scores included in it, and a `reviews` count for published community reviews. GET /api/search/filters returns the IDs and names for both selectors.
 
 For GitHub Pages, copy the contents of public/ into docs/search/, then edit that copy of config.js to set window.GAME_SEARCH_API to the HTTPS origin of the running Node service. Set PAGES_ORIGIN on the API host to https://agentrachel.github.io. Publish main /docs and open /game-review-aggregator/search/. Keep database credentials exclusively on the API host. Local development serves both components together.
 
@@ -77,3 +118,5 @@ Game links from a hosted search open the game page on the Node service so sign-i
 ## Verify
 
 `npm.cmd test` runs the request-validation and query-building tests and the account rule tests (usernames, emails, passwords, hashing, throttling). For the database integration test, point TEST_DATABASE_URL at a **test** MySQL instance with the repository schema installed and run `npm.cmd run test:mysql`. It adds temporary fixture rows inside a transaction, queries the real Games tables and GameAggregateRatings view, and rolls back. MySQL can still advance auto-increment counters. The test expects the team's original case-insensitive collation. `test:mysql` also runs the account integration test. It drives registration, sign-in, throttling, QR-03 unauthorized-access attempts by anonymous and ordinary accounts, suspension, role changes, password and email changes, and deletion over HTTP against the real database. It deletes every account it created. The server startup also checks that the view, genre, and platform queries are accessible.
+
+The social integration test exercises game likes, list ownership, review and list interactions, report scoping, and moderator access over HTTP. It deletes its test users and games afterward.

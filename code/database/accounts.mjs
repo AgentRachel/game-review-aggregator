@@ -5,6 +5,7 @@ import {
   validateEmail, validatePassword, validateUsername, verifyPassword
 } from './account-auth.mjs';
 import {fail, inTransaction, parseId, readJson} from './http.mjs';
+import {flaggedPages} from './social.mjs';
 
 const ADMIN_PAGE_SIZE = 25;
 const STATUSES = ['active', 'suspended'];
@@ -316,6 +317,12 @@ export function accountRoutes(db, sessions, {
         methods(req, ['DELETE']);
         reply(200, await revokeSessions(req, res, user, item));
       }
+      return true;
+    }
+    if (path === '/api/admin/reports') {
+      methods(req, ['GET']);
+      await requireStaff(req);
+      reply(200, {pages: await flaggedPages(db)});
       return true;
     }
     match = path.match(/^\/api\/admin\/users(?:\/([^/]+)(?:\/(events))?)?$/);

@@ -16,7 +16,7 @@
   const next = sameOrigin && here !== 'account.html'
     ? '?next=' + encodeURIComponent(location.pathname + location.search) : '';
   function render(viewer) {
-    const items = [link('Search', (base || '.') + '/')];
+    const items = [link('Search', (base || '.') + '/'), link('Lists', base + '/lists.html')];
     if (viewer?.canModerate) items.push(link('Accounts', base + '/admin.html'));
     items.push(viewer ? link(viewer.username, base + '/account.html') : link('Sign in / Register', base + '/account.html' + next));
     for (const item of items) if (item.getAttribute('href').endsWith(here)) item.setAttribute('aria-current', 'page');
