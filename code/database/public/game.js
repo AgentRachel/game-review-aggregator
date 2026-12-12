@@ -165,8 +165,9 @@ function bindForm(id, run, reset = false) {
   };
 }
 
-bindForm('sign-in', data => request('/api/review-session', 'POST', data), true);
-el('sign-out').onclick = event => submit(event.currentTarget, () => request('/api/review-session', 'DELETE'),
+bindForm('sign-in', data => request('/api/session', 'POST', data).finally(() => window.refreshNav?.()), true);
+el('register-link').href = './account.html?mode=register&next=' + encodeURIComponent(location.pathname + location.search);
+el('sign-out').onclick = event => submit(event.currentTarget, () => request('/api/session', 'DELETE').finally(() => window.refreshNav?.()),
   () => el('write-review').reset());
 bindForm('playthrough', data => request(gamePath + '/playthrough', 'PUT', data));
 bindForm('write-review', data => request(gamePath + '/reviews', 'POST', {...data, rating: Number(data.rating)}), true);

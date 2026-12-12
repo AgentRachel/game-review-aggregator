@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Game reviews · Game Review Aggregator</title>
   <link rel="stylesheet" href="./style.css">
+  <script defer src="./nav.js"></script>
   <script defer src="./game.js"></script>
 </head>
 <body class="game-page">
@@ -20,9 +21,10 @@
       <p id="game-aggregate" class="score"></p>
       <section aria-label="Log and review">
         <form id="sign-in" hidden>
-          <label>Username<input name="username" autocomplete="username" maxlength="50" required></label>
+          <label>Username or email<input name="login" autocomplete="username" maxlength="254" required></label>
           <label>Password<input name="password" type="password" autocomplete="current-password" maxlength="1024" required></label>
           <button>Sign in to review</button>
+          <p class="form-note">New here? <a id="register-link" href="./account.html?mode=register">Create an account</a> to log games and write reviews.</p>
         </form>
         <div id="signed-in" hidden>
           <p>Signed in as <strong id="username"></strong>.</p>

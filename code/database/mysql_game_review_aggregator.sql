@@ -19,11 +19,49 @@ CREATE TABLE Users (
     email         VARCHAR(255) NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
     `role`        VARCHAR(20)  NOT NULL DEFAULT 'user',
+    account_status      VARCHAR(20)  NOT NULL DEFAULT 'active',  -- account management: active | suspended
+    status_reason       VARCHAR(500) NULL,
     created_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    password_changed_at TIMESTAMP    NULL DEFAULT NULL,
+    last_login_at       TIMESTAMP    NULL DEFAULT NULL,
     PRIMARY KEY (user_id),
     UNIQUE KEY uq_users_username (username),
     UNIQUE KEY uq_users_email (email),
-    CONSTRAINT chk_users_role CHECK (`role` IN ('user', 'moderator', 'admin'))
+    CONSTRAINT chk_users_role CHECK (`role` IN ('user', 'moderator', 'admin')),
+    CONSTRAINT chk_users_status CHECK (account_status IN ('active', 'suspended'))
+) ENGINE=InnoDB;
+
+-- ---------------------------------------------------------------------
+-- 1a. UserSessions (account management: server-side sign-in sessions;
+--     only a SHA-256 hash of the browser token is stored)
+-- ---------------------------------------------------------------------
+CREATE TABLE UserSessions (
+    session_hash CHAR(64)     NOT NULL,
+    user_id      INT UNSIGNED NOT NULL,
+    created_at   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at   TIMESTAMP    NOT NULL,
+    user_agent   VARCHAR(255) NULL,
+    PRIMARY KEY (session_hash),
+    KEY idx_sessions_user (user_id),
+    KEY idx_sessions_expires (expires_at),
+    CONSTRAINT fk_sessions_user FOREIGN KEY (user_id) REFERENCES Users (user_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- ---------------------------------------------------------------------
+-- 1b. AccountEvents (account management: security and admin history)
+-- ---------------------------------------------------------------------
+CREATE TABLE AccountEvents (
+    event_id   INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    user_id    INT UNSIGNED NOT NULL,
+    actor_id   INT UNSIGNED NULL,
+    event_type VARCHAR(30)  NOT NULL,
+    detail     VARCHAR(500) NULL,
+    created_at TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (event_id),
+    KEY idx_accountevents_user (user_id, created_at),
+    KEY idx_accountevents_actor (actor_id),
+    CONSTRAINT fk_accountevents_user  FOREIGN KEY (user_id)  REFERENCES Users (user_id) ON DELETE CASCADE,
+    CONSTRAINT fk_accountevents_actor FOREIGN KEY (actor_id) REFERENCES Users (user_id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
 -- ---------------------------------------------------------------------
