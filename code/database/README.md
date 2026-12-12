@@ -37,9 +37,9 @@ npm.cmd run catalog -- counts
 npm.cmd run catalog -- import
 ```
 
-The bundled [catalog](vendor_catalog.json) fills the database to 100 Steam games, 300 Roblox experiences, and 50 itch.io games. It stores titles and listing thumbnails. Existing game rows stay in place, including rows from vendors already above the target. Vendor totals use the `steam:`, `roblox:`, and `itch:` prefixes on game IDs. Older rows without an identified vendor count as `unclassified`. The same title available from different vendors remains a separate listing for each vendor.
+The bundled [catalog](vendor_catalog.json) fills the database to 50 Steam games, 200 Roblox experiences, and 100 itch.io games. The bundle contains titles and vendor identifiers. Existing rows stay in place, including rows from vendors already above the target. Vendor totals use the `steam:`, `roblox:`, and `itch:` prefixes. Older rows without an identified vendor count as `unclassified`. The same title available from different vendors remains a separate listing for each vendor. The bundled Roblox entries use universe IDs, marked with `roblox:universe-`.
 
-The bundle was collected from the public Steam game search, the Rolimon’s game list used by the original spike, and the first two pages of the itch.io top-rated RSS feed. [Steam game search](https://store.steampowered.com/search/?category1=998&filter=topsellers) · [Rolimon’s API](https://api.rolimons.com/games/v1/gamelist) · [itch.io browse feeds](https://itch.io/updates/rss-feeds-for-browsing-games)
+The catalog includes source credits and license details. Steam IDs and titles come from The Game Census under CC BY 4.0. Roblox IDs and titles come from Ivan Kuria’s MIT-licensed bloxscout-data registry. itch.io titles and listing identifiers come from its top-rated browse RSS feeds. [The Game Census](https://thegamecensus.com/data) · [bloxscout-data](https://github.com/IvanKuria/bloxscout-data) · [itch.io browse feeds](https://itch.io/updates/rss-feeds-for-browsing-games)
 
 ## Use community reviews
 

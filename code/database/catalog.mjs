@@ -1,7 +1,7 @@
 import {readFile} from 'node:fs/promises';
 import {connect} from './db.mjs';
 
-const targets = {steam: 100, roblox: 300, itch: 50};
+const targets = {steam: 50, roblox: 200, itch: 100};
 
 async function counts(db) {
   const [rows] = await db.execute(
@@ -33,7 +33,7 @@ async function topUp(db) {
         const added = {};
         for (const [vendor, target] of Object.entries(targets)) {
           added[vendor] = 0;
-          for (const {id, title, imageUrl} of catalog[vendor]) {
+          for (const {id, title, imageUrl = null} of catalog[vendor]) {
             if (before[vendor] + added[vendor] >= target) break;
             try {
               await connection.execute('INSERT INTO Games (external_id, title, image_url) VALUES (?, ?, ?)',
