@@ -9,10 +9,15 @@
   "dependencies": {
     "mysql2": "3.15.3"
   },
+  "devDependencies": {
+    "playwright-core": "1.66.0"
+  },
   "scripts": {
     "start": "node --env-file-if-exists=.env server.mjs",
     "test": "node --test test/search.test.mjs test/accounts.test.mjs",
-    "test:mysql": "node --env-file-if-exists=.env --test test/mysql.test.mjs test/accounts.mysql.test.mjs test/social.mysql.test.mjs",
+    "test:mysql": "node --env-file-if-exists=.env --test test/mysql.test.mjs test/accounts.mysql.test.mjs test/social.mysql.test.mjs test/quality.mysql.test.mjs",
+    "test:browser": "node --env-file-if-exists=.env --test test/quality.browser.test.mjs",
+    "test:coverage": "node --env-file-if-exists=.env --experimental-test-coverage --test-coverage-include=search.mjs --test-coverage-include=account-auth.mjs --test-coverage-include=accounts.mjs --test test/search.test.mjs test/accounts.test.mjs test/accounts.mysql.test.mjs test/mysql.test.mjs",
     "accounts": "node --env-file-if-exists=.env account-admin.mjs",
     "catalog": "node --env-file-if-exists=.env catalog.mjs"
   }
