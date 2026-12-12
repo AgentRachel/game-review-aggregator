@@ -26,7 +26,7 @@ Open http://localhost:3000. Type part of a title. Genre, platform, and minimum c
 
 Select a game title in search to open the game page. Anyone can read the published reviews and switch from most liked to newest first. Sign in with a provisioned Users account, save the game's playthrough status as Playing or Played, then post a written review with a rating from 0 to 10. Each account can post one review per game. Published reviews contribute to the community score on the game page and in search.
 
-Signed-in users can like and comment on reviews and flag a review or its comments. On the game page, moderators and admins can review flagged content, dismiss a report, or remove the flagged review or comment. Removing a review unpublishes it and excludes it from the game score.
+Signed-in users can like and comment on reviews and flag a review or its comments. Each user can report a given review once. On the game page, moderators and admins can dismiss reports or remove flagged content. Reviews flagged by more distinct users appear first in the queue. Removing a review unpublishes it and excludes it from the game score.
 
 Use a Users row with a password hash created by `hashPassword` in [review-auth.mjs](review-auth.mjs). To generate one from PowerShell in `code/database`, enter the password when prompted and store the printed hash in the account's `password_hash` field using your database client.
 
@@ -51,6 +51,8 @@ Unrated games appear under Any score. With a minimum score selected, only rated 
 **Team sample data.** For a fresh test database, use the existing Game_Review_Aggregator_Test_Script.sql after initializing the team schema. With those fixtures, searching Stardew with Simulation, PC and a minimum score of 8 returns Stardew Valley (8.5 from two published reviews). The sample script uses explicit IDs and is intended for clean test databases only.
 
 ## Integrate or deploy
+
+Install the app with `mysql_game_review_aggregator.sql` when creating a disposable database. [The moderation prototype](../../02_moderation_schema.sql) and [its stubs](../../01_core_stubs.sql) use a separate table design. Keep [the prototype demo](../../03_demo_and_tests.sql) on an isolated MySQL instance because it truncates tables such as Users and Games in the same named database.
 
 Use GET /api/games/search?q=bodycam or combine q, genre (ID), platform (ID), minRating (0–10), and page (starting at 1). The response contains games, page and hasMore. GET /api/search/filters returns the IDs and names for both selectors. The team can use these endpoints from another frontend.
 

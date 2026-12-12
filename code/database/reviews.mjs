@@ -85,8 +85,13 @@ async function getPage(db, gameId, sort, user) {
   if (viewer?.canModerate) {
     [page.reports] = await db.execute(
       `SELECT p.report_id AS id, p.reason, r.review_id AS reviewId, c.comment_id AS commentId,
-              CASE WHEN c.comment_id IS NULL THEN r.review_text ELSE c.comment_text END AS text
-       ${reportTargets} ${pendingForGame} ORDER BY p.created_at, p.report_id`, [gameId]);
+              CASE WHEN c.comment_id IS NULL THEN r.review_text ELSE c.comment_text END AS text,
+              CASE WHEN p.review_id IS NULL THEN 1 ELSE (
+                SELECT COUNT(DISTINCT other.reporter_id) FROM Reports other
+                WHERE other.review_id = p.review_id AND other.status = 'pending'
+              ) END AS reporterCount
+       ${reportTargets} ${pendingForGame}
+       ORDER BY reporterCount DESC, p.created_at, p.report_id`, [gameId]);
   }
   return page;
 }
@@ -136,41 +141,24 @@ async function reviewAction(db, gameId, reviewId, userId, action, body) {
       `INSERT INTO Comments (user_id, review_id, comment_text)
        SELECT ?, r.review_id, ? FROM Reviews r ${published}`, [userId, comment, ...args]);
     if (result.affectedRows) return {message: 'Comment posted.'};
+  } else if (body.commentId === undefined) {
+    return reportReview(db, gameId, reviewId, userId, requiredText(body.reason, 'Reason', 1000));
   } else {
     const reason = requiredText(body.reason, 'Reason', 1000);
-    const comment = body.commentId !== undefined;
-    const target = comment ? 'c.comment_id' : 'r.review_id';
-    const from = comment ? 'Reviews r JOIN Comments c USING (review_id)' : 'Reviews r';
-    const where = comment ? published + ' AND c.comment_id = ?' : published;
-    if (comment) args.push(parseId(body.commentId));
     const [result] = await db.execute(
-      `INSERT INTO Reports (reporter_id, ${comment ? 'comment_id' : 'review_id'}, reason)
-       SELECT ?, ${target}, ? FROM ${from} ${where}`, [userId, reason, ...args]);
+      `INSERT INTO Reports (reporter_id, comment_id, reason)
+       SELECT ?, c.comment_id, ? FROM Reviews r JOIN Comments c USING (review_id)
+       ${published} AND c.comment_id = ?`, [userId, reason, ...args, parseId(body.commentId)]);
     if (result.affectedRows) return {message: 'Report submitted.'};
   }
   fail(404, 'Published review or comment not found.');
 }
 
-async function moderate(db, gameId, reportId, {action}) {
-  if (action !== 'dismiss' && action !== 'remove') fail(400, 'Choose Dismiss or Remove.');
+async function inTransaction(db, work) {
   const connection = await db.getConnection();
   try {
     await connection.beginTransaction();
-    const [[report]] = await connection.execute(
-      `SELECT p.comment_id AS commentId, r.review_id AS reviewId
-       ${reportTargets} ${pendingForGame} AND p.report_id = ? FOR UPDATE`, [gameId, reportId]);
-    if (!report) fail(404, 'Pending report not found.');
-    if (action === 'dismiss') {
-      await connection.execute("UPDATE Reports SET status = 'dismissed' WHERE report_id = ?", [reportId]);
-    } else if (report.commentId !== null) {
-      await connection.execute('DELETE FROM Comments WHERE comment_id = ?', [report.commentId]);
-    } else {
-      await connection.execute('UPDATE Reviews SET is_published = FALSE WHERE review_id = ?', [report.reviewId]);
-      await connection.execute(
-        `UPDATE Reports p LEFT JOIN Comments c ON c.comment_id = p.comment_id
-         SET p.status = 'resolved' WHERE p.status = 'pending' AND COALESCE(p.review_id, c.review_id) = ?`,
-        [report.reviewId]);
-    }
+    await work(connection);
     await connection.commit();
   } catch (error) {
     await connection.rollback();
@@ -178,6 +166,51 @@ async function moderate(db, gameId, reportId, {action}) {
   } finally {
     connection.release();
   }
+}
+
+async function lockPublishedReview(connection, gameId, reviewId) {
+  const [[review]] = await connection.execute(
+    `SELECT review_id FROM Reviews
+     WHERE review_id = ? AND game_id = ? AND is_published = TRUE FOR UPDATE`, [reviewId, gameId]);
+  return Boolean(review);
+}
+
+async function reportReview(db, gameId, reviewId, userId, reason) {
+  await inTransaction(db, async connection => {
+    // Serialize submissions and moderator decisions on the same review.
+    if (!await lockPublishedReview(connection, gameId, reviewId)) fail(404, 'Published review not found.');
+    const [[existing]] = await connection.execute(
+      'SELECT report_id FROM Reports WHERE review_id = ? AND reporter_id = ? LIMIT 1', [reviewId, userId]);
+    if (existing) fail(409, 'You already reported this review.');
+    await connection.execute(
+      'INSERT INTO Reports (reporter_id, review_id, reason) VALUES (?, ?, ?)', [userId, reviewId, reason]);
+  });
+  return {message: 'Report submitted.'};
+}
+
+async function moderate(db, gameId, reportId, {action}) {
+  if (action !== 'dismiss' && action !== 'remove') fail(400, 'Choose Dismiss or Remove.');
+  await inTransaction(db, async connection => {
+    const [[target]] = await connection.execute(
+      `SELECT r.review_id AS reviewId
+       ${reportTargets} ${pendingForGame} AND p.report_id = ?`, [gameId, reportId]);
+    if (!target || !await lockPublishedReview(connection, gameId, target.reviewId)) fail(404, 'Pending report not found.');
+    const [[report]] = await connection.execute(
+      "SELECT comment_id AS commentId FROM Reports WHERE report_id = ? AND status = 'pending' FOR UPDATE",
+      [reportId]);
+    if (!report) fail(404, 'Pending report not found.');
+    if (action === 'dismiss') {
+      await connection.execute("UPDATE Reports SET status = 'dismissed' WHERE report_id = ?", [reportId]);
+    } else if (report.commentId !== null) {
+      await connection.execute('DELETE FROM Comments WHERE comment_id = ?', [report.commentId]);
+    } else {
+      await connection.execute('UPDATE Reviews SET is_published = FALSE WHERE review_id = ?', [target.reviewId]);
+      await connection.execute(
+        `UPDATE Reports p LEFT JOIN Comments c ON c.comment_id = p.comment_id
+         SET p.status = 'resolved' WHERE p.status = 'pending' AND COALESCE(p.review_id, c.review_id) = ?`,
+        [target.reviewId]);
+    }
+  });
   return {message: action === 'dismiss' ? 'Report dismissed.' : 'Content removed.'};
 }
 

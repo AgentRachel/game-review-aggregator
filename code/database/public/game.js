@@ -88,8 +88,11 @@ function reportCard(report) {
   card.className = 'review-card';
   const target = report.commentId === null ? 'review' : 'comment';
   const path = `${gamePath}/reports/${report.id}`;
+  card.append(element('h3', target === 'review' ? 'Reported review' : 'Reported comment'));
+  if (Number(report.reporterCount) > 1) {
+    card.append(element('p', `${report.reporterCount} users reported this review.`));
+  }
   card.append(
-    element('h3', target === 'review' ? 'Reported review' : 'Reported comment'),
     element('p', report.text ?? '', 'review-text'),
     element('p', report.reason, 'report-reason'),
     button('Dismiss report', () => request(path, 'POST', {action: 'dismiss'})),
